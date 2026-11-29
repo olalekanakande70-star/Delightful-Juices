@@ -290,7 +290,7 @@ export interface WholesaleSizeTierConfig {
 }
 
 export interface WholesaleDeliveryConfig {
-  id: 'radius_1hr' | 'radius_2hr_plus' | 'pickup';
+  id: 'radius_1hr' | 'radius_1hr_standard' | 'radius_2hr_plus' | 'pickup';
   label: string;
   shortLabel: string;
   fee: number;
@@ -322,6 +322,7 @@ export interface BrandSettings {
   wholesaleGalleryPackPhotosV3?: boolean;
   wholesaleShop?: WholesaleShopSettings;
   wholesaleRadius1hrFreeMigrated?: boolean;
+  wholesaleRadius1hr50TierMigrated?: boolean;
   wholesaleGingerMangoMigrated?: boolean;
   packPricing?: PackPricingSettings;
   shopHeading?: string;
@@ -398,4 +399,29 @@ export interface SupabaseConfig {
   url: string;
   connected: boolean;
   lastTestedAt?: string;
+}
+
+export type ReviewStatus = 'pending' | 'approved' | 'rejected';
+
+export type ReviewCategoryTag =
+  | 'Retail Customer'
+  | 'Home Delivery'
+  | 'Store & Café Wholesale'
+  | 'Wedding & Event'
+  | 'Corporate Wellness';
+
+export interface CustomerReview {
+  id: string;
+  fullName: string;
+  avatarUrl?: string;
+  rating: number;
+  reviewText: string;
+  roleOrTitle?: string;
+  location?: string;
+  categoryTag: ReviewCategoryTag;
+  productOrdered?: string;
+  status: ReviewStatus;
+  adminNote?: string;
+  createdAt: string;
+  updatedAt?: string;
 }

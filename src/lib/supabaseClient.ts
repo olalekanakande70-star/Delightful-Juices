@@ -8,6 +8,9 @@ import {
   SupabaseConfig,
   HeroSlide,
   CmsPage,
+  CustomerReview,
+  ReviewStatus,
+  ReviewCategoryTag,
 } from '../types';
 
 const LEGACY_LOCAL_CREDENTIAL_KEYS = [
@@ -183,6 +186,9 @@ class SupabaseService {
           this.notifyRealtimeListeners()
         )
         .on('postgres_changes', { event: '*', schema: 'public', table: 'event_inquiries' }, () =>
+          this.notifyRealtimeListeners()
+        )
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'reviews' }, () =>
           this.notifyRealtimeListeners()
         )
         .subscribe();
@@ -1219,6 +1225,255 @@ class SupabaseService {
     } catch (err) {
       this.recordError('deleteNavigationItem', err);
       return false;
+    }
+  }
+
+  // --- CUSTOMER REVIEWS & MODERATION ---
+  public async fetchApprovedReviews(): Promise<{
+    reviews: CustomerReview[];
+    tableExists: boolean;
+  } | null> {
+    try {
+      const res = await fetch('/api/reviews', { method: 'GET' });
+      const contentType = res.headers.get('content-type') || '';
+      if (res.ok && contentType.includes('application/json')) {
+        const data = await res.json();
+        return {
+          reviews: Array.isArray(data?.reviews) ? data.reviews : [],
+          tableExists: data?.tableExists !== false,
+        };
+      }
+    } catch {
+      // Fall back to direct Supabase anon read if /api/reviews is unreachable
+    }
+
+    const client = this.getClient();
+    if (!client) return null;
+    try {
+      const { data, error } = await client
+        .from('reviews')
+        .select('*')
+        .eq('status', 'approved')
+        .order('created_at', { ascending: false });
+
+      if (error || !data) return null;
+      return {
+        reviews: data.map((row: any) => ({
+          id: String(row.id),
+          fullName: String(row.full_name || ''),
+          avatarUrl: String(row.avatar_url || ''),
+          rating: Math.min(5, Math.max(1, Math.round(Number(row.rating) || 5))),
+          reviewText: String(row.review_text || ''),
+          roleOrTitle: String(row.role_or_title || ''),
+          location: String(row.location || ''),
+          categoryTag: (row.category_tag || 'Retail Customer') as ReviewCategoryTag,
+          productOrdered: String(row.product_ordered || ''),
+          status: 'approved' as ReviewStatus,
+          createdAt: String(row.created_at || new Date().toISOString()),
+          updatedAt: row.updated_at ? String(row.updated_at) : undefined,
+        })),
+        tableExists: true,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  public async fetchAllReviewsAdmin(): Promise<{
+    reviews: CustomerReview[];
+    tableExists: boolean;
+    error?: string;
+  }> {
+    const token = await this.getAccessToken();
+    if (token) {
+      try {
+        const res = await fetch('/api/reviews?scope=admin', {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const data = await res.json();
+          if (res.ok) {
+            return {
+              reviews: Array.isArray(data?.reviews) ? data.reviews : [],
+              tableExists: data?.tableExists !== false,
+            };
+          }
+          return {
+            reviews: [],
+            tableExists: true,
+            error: data?.message || 'Unable to load reviews.',
+          };
+        }
+      } catch (err: any) {
+        // Fall back to authenticated direct query below
+        console.warn('fetchAllReviewsAdmin API notice:', err);
+      }
+    }
+
+    const client = this.getClient();
+    if (!client) {
+      return { reviews: [], tableExists: false, error: 'Supabase client is not connected.' };
+    }
+    try {
+      const { data, error } = await client
+        .from('reviews')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        return { reviews: [], tableExists: false, error: error.message };
+      }
+
+      return {
+        reviews: (data || []).map((row: any) => ({
+          id: String(row.id),
+          fullName: String(row.full_name || ''),
+          avatarUrl: String(row.avatar_url || ''),
+          rating: Math.min(5, Math.max(1, Math.round(Number(row.rating) || 5))),
+          reviewText: String(row.review_text || ''),
+          roleOrTitle: String(row.role_or_title || ''),
+          location: String(row.location || ''),
+          categoryTag: (row.category_tag || 'Retail Customer') as ReviewCategoryTag,
+          productOrdered: String(row.product_ordered || ''),
+          status: (row.status || 'pending') as ReviewStatus,
+          adminNote: row.admin_note ? String(row.admin_note) : '',
+          createdAt: String(row.created_at || new Date().toISOString()),
+          updatedAt: row.updated_at ? String(row.updated_at) : undefined,
+        })),
+        tableExists: true,
+      };
+    } catch (err: any) {
+      return { reviews: [], tableExists: false, error: err?.message || 'Failed to fetch reviews.' };
+    }
+  }
+
+  public async submitCustomerReview(payload: {
+    fullName: string;
+    avatarDataUrl?: string;
+    rating: number;
+    reviewText: string;
+    roleOrTitle?: string;
+    location?: string;
+    categoryTag: ReviewCategoryTag;
+    productOrdered?: string;
+  }): Promise<{ success: boolean; error?: string; review?: CustomerReview }> {
+    try {
+      const res = await fetch('/api/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const data = await res.json();
+        if (!res.ok) {
+          return {
+            success: false,
+            error: data?.message || 'Unable to submit review. Please check your entries.',
+          };
+        }
+        return {
+          success: true,
+          review: data?.review,
+        };
+      }
+      return {
+        success: false,
+        error: 'Unexpected response from review server.',
+      };
+    } catch (err: any) {
+      return {
+        success: false,
+        error: err?.message || 'Network error while submitting your review. Please try again.',
+      };
+    }
+  }
+
+  public async updateCustomerReviewStatus(
+    id: string,
+    status: ReviewStatus,
+    adminNote?: string
+  ): Promise<{ success: boolean; error?: string; review?: CustomerReview }> {
+    const token = await this.getAccessToken();
+    if (token) {
+      try {
+        const res = await fetch('/api/reviews', {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ id, status, adminNote }),
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const data = await res.json();
+          if (!res.ok) {
+            return { success: false, error: data?.message || 'Failed to update review status.' };
+          }
+          return { success: true, review: data?.review };
+        }
+      } catch (err: any) {
+        console.warn('updateCustomerReviewStatus API notice:', err);
+      }
+    }
+
+    const client = this.getClient();
+    if (!client) {
+      return { success: false, error: 'Live Supabase client is not connected.' };
+    }
+    try {
+      const patch: Record<string, any> = {
+        status,
+        updated_at: new Date().toISOString(),
+      };
+      if (adminNote !== undefined) patch.admin_note = adminNote;
+
+      const { error } = await client.from('reviews').update(patch).eq('id', id);
+      if (error) {
+        return { success: false, error: error.message };
+      }
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to update review status.' };
+    }
+  }
+
+  public async deleteCustomerReview(id: string): Promise<{ success: boolean; error?: string }> {
+    const token = await this.getAccessToken();
+    if (token) {
+      try {
+        const res = await fetch(`/api/reviews?id=${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const contentType = res.headers.get('content-type') || '';
+        if (contentType.includes('application/json')) {
+          const data = await res.json();
+          if (!res.ok) {
+            return { success: false, error: data?.message || 'Failed to delete review.' };
+          }
+          return { success: true };
+        }
+      } catch (err: any) {
+        console.warn('deleteCustomerReview API notice:', err);
+      }
+    }
+
+    const client = this.getClient();
+    if (!client) {
+      return { success: false, error: 'Live Supabase client is not connected.' };
+    }
+    try {
+      const { error } = await client.from('reviews').delete().eq('id', id);
+      if (error) {
+        return { success: false, error: error.message };
+      }
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'Failed to delete review.' };
     }
   }
 }

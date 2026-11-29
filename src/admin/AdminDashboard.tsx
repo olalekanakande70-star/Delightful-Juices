@@ -13,7 +13,8 @@ import {
   ColorThemeSettings,
   BrandSettings,
   AboutShowcaseSettings,
-  StripePaymentSettings
+  StripePaymentSettings,
+  CustomerReview
 } from '../types';
 import {
   dataRepo,
@@ -32,6 +33,7 @@ import { WholesaleGalleryManager } from './WholesaleGalleryManager';
 import { WholesaleShopManager } from './WholesaleShopManager';
 import { StripeGatewayManager } from './StripeGatewayManager';
 import { AdminUsersManager } from './AdminUsersManager';
+import { ReviewsManager } from './ReviewsManager';
 import { 
   ShieldCheck, 
   LogOut, 
@@ -68,7 +70,8 @@ import {
   HelpCircle,
   Layers,
   Monitor,
-  Users
+  Users,
+  Star
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -93,6 +96,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onNavig
     | 'products'
     | 'orders'
     | 'inquiries'
+    | 'reviews'
     | 'stripe'
     | 'admin_users'
     | 'content'
@@ -104,6 +108,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onNavig
   const [products, setProducts] = useState<Product[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
   const [inquiries, setInquiries] = useState<EventInquiry[]>([]);
+  const [reviews, setReviews] = useState<CustomerReview[]>(() => dataRepo.getAdminReviews());
   const [content, setContent] = useState<SiteContent>(dataRepo.getContent());
   const [navItems, setNavItems] = useState<NavItem[]>([]);
   const [heroSlides, setHeroSlides] = useState<HeroSlide[]>([]);
@@ -132,6 +137,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onNavig
       setProducts(dataRepo.getProducts());
       setOrders(dataRepo.getOrders());
       setInquiries(dataRepo.getInquiries());
+      setReviews(dataRepo.getAdminReviews());
       setContent(dataRepo.getContent());
       setNavItems(dataRepo.getNavItems());
       setHeroSlides(dataRepo.getHeroSlides());
@@ -190,6 +196,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onNavig
   const totalRevenue = orders.reduce((sum, o) => sum + (o.status !== 'cancelled' ? o.total : 0), 0);
   const pendingOrdersCount = orders.filter((o) => o.status === 'pending' || o.status === 'preparing').length;
   const newInquiriesCount = inquiries.filter((i) => i.status === 'new').length;
+  const pendingReviewsCount = reviews.filter((r) => r.status === 'pending').length;
 
   // Product save handler
   const handleSaveProduct = async (e: React.FormEvent) => {
@@ -805,6 +812,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onNavig
               {newInquiriesCount > 0 && (
                 <span className="hidden md:inline text-[11px] bg-emerald-600 text-white font-extrabold px-2 py-0.5 rounded-full">
                   {newInquiriesCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              onClick={() => setActiveTab('reviews')}
+              className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition-all cursor-pointer ${
+                activeTab === 'reviews'
+                  ? 'bg-[#1B4D2E] text-[#FFF8E7] shadow-xs'
+                  : 'text-[#1B4D2E]/75 hover:bg-[#FFF8E7]'
+              }`}
+            >
+              <div className="flex items-center space-x-3">
+                <Star className="w-4.5 h-4.5 shrink-0 text-[#E1AD01]" />
+                <span className="hidden md:inline">Reviews Management</span>
+              </div>
+              {pendingReviewsCount > 0 ? (
+                <span className="hidden md:inline text-[11px] bg-[#E1AD01] text-[#1B4D2E] font-extrabold px-2 py-0.5 rounded-full">
+                  {pendingReviewsCount}
+                </span>
+              ) : (
+                <span className="hidden md:inline text-[11px] bg-gray-100 text-[#1B4D2E] font-bold px-2 py-0.5 rounded-full">
+                  {reviews.length}
                 </span>
               )}
             </button>
@@ -2269,6 +2299,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onNavig
                 ))}
               </div>
             </div>
+          )}
+
+          {/* TAB: CUSTOMER REVIEWS MANAGEMENT */}
+          {activeTab === 'reviews' && (
+            <ReviewsManager
+              onToast={showToast}
+              onPreviewPublic={() => {
+                onClose();
+                if (onNavigate) onNavigate('/');
+              }}
+            />
           )}
 
           {/* TAB: CONTENT CMS */}

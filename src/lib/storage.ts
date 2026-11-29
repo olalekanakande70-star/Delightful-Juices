@@ -16,6 +16,10 @@ import {
   BrandSettings,
   ProductSliderSettings,
   WholesaleShopSettings,
+  WholesaleDeliveryConfig,
+  CustomerReview,
+  ReviewStatus,
+  ReviewCategoryTag,
 } from '../types';
 import { supabaseService } from './supabaseClient';
 import { applyTheme } from './theme';
@@ -631,6 +635,14 @@ export const DEFAULT_WHOLESALE_SHOP: WholesaleShopSettings = {
       shortLabel: 'Under 1 hr travel radius',
       fee: 0,
       description: 'Zero-fee chilled regional delivery under 1 hour from Quakertown, PA',
+      enabled: true,
+    },
+    {
+      id: 'radius_1hr_standard',
+      label: 'Wholesale Delivery (1 hr travel radius)',
+      shortLabel: '1 hr travel radius',
+      fee: 50,
+      description: 'Chilled regional wholesale delivery at 1 hr travel radius from Quakertown, PA',
       enabled: true,
     },
     {
@@ -1679,7 +1691,54 @@ function normalizeSiteContent(raw: SiteContent): SiteContent {
   const rawWholesaleShopSource =
     raw.wholesaleShop || raw.branding?.wholesaleShop || DEFAULT_WHOLESALE_SHOP;
   const shouldMigrateRadius1hr = !raw.branding?.wholesaleRadius1hrFreeMigrated;
+  const shouldMigrateRadius1hr50 = !raw.branding?.wholesaleRadius1hr50TierMigrated;
   const shouldMigrateGingerMango = !raw.branding?.wholesaleGingerMangoMigrated;
+  const mappedDeliveryOptions: WholesaleDeliveryConfig[] =
+    Array.isArray(rawWholesaleShopSource.deliveryOptions) &&
+    rawWholesaleShopSource.deliveryOptions.length > 0
+      ? rawWholesaleShopSource.deliveryOptions.map((opt) => {
+          if (shouldMigrateRadius1hr && opt.id === 'radius_1hr' && Number(opt.fee) === 50) {
+            return {
+              ...opt,
+              label: 'Wholesale Delivery (Under 1 hr travel radius)',
+              shortLabel: 'Under 1 hr travel radius',
+              fee: 0,
+              description: 'Zero-fee chilled regional delivery under 1 hour from Quakertown, PA',
+              enabled: opt.enabled !== false,
+            };
+          }
+          return {
+            ...opt,
+            enabled: opt.enabled !== false,
+          };
+        })
+      : DEFAULT_WHOLESALE_SHOP.deliveryOptions;
+
+  let finalDeliveryOptions = mappedDeliveryOptions;
+  if (
+    shouldMigrateRadius1hr50 &&
+    !mappedDeliveryOptions.some((opt) => opt.id === 'radius_1hr_standard')
+  ) {
+    const new1hrOption: WholesaleDeliveryConfig = {
+      id: 'radius_1hr_standard',
+      label: 'Wholesale Delivery (1 hr travel radius)',
+      shortLabel: '1 hr travel radius',
+      fee: 50,
+      description: 'Chilled regional wholesale delivery at 1 hr travel radius from Quakertown, PA',
+      enabled: true,
+    };
+    const under1hrIdx = mappedDeliveryOptions.findIndex((opt) => opt.id === 'radius_1hr');
+    if (under1hrIdx !== -1) {
+      finalDeliveryOptions = [
+        ...mappedDeliveryOptions.slice(0, under1hrIdx + 1),
+        new1hrOption,
+        ...mappedDeliveryOptions.slice(under1hrIdx + 1),
+      ];
+    } else {
+      finalDeliveryOptions = [new1hrOption, ...mappedDeliveryOptions];
+    }
+  }
+
   const normalizedWholesaleShop: WholesaleShopSettings = {
     enabled: rawWholesaleShopSource.enabled !== false,
     showProductImages: rawWholesaleShopSource.showProductImages === true,
@@ -1710,26 +1769,7 @@ function normalizeSiteContent(raw: SiteContent): SiteContent {
             enabled: tier.enabled !== false,
           }))
         : DEFAULT_WHOLESALE_SHOP.sizeTiers,
-    deliveryOptions:
-      Array.isArray(rawWholesaleShopSource.deliveryOptions) &&
-      rawWholesaleShopSource.deliveryOptions.length > 0
-        ? rawWholesaleShopSource.deliveryOptions.map((opt) => {
-            if (shouldMigrateRadius1hr && opt.id === 'radius_1hr' && Number(opt.fee) === 50) {
-              return {
-                ...opt,
-                label: 'Wholesale Delivery (Under 1 hr travel radius)',
-                shortLabel: 'Under 1 hr travel radius',
-                fee: 0,
-                description: 'Zero-fee chilled regional delivery under 1 hour from Quakertown, PA',
-                enabled: opt.enabled !== false,
-              };
-            }
-            return {
-              ...opt,
-              enabled: opt.enabled !== false,
-            };
-          })
-        : DEFAULT_WHOLESALE_SHOP.deliveryOptions,
+    deliveryOptions: finalDeliveryOptions,
   };
 
   const rawHours = (raw.operatingHours || '').trim();
@@ -1800,6 +1840,7 @@ function normalizeSiteContent(raw: SiteContent): SiteContent {
       wholesaleGalleryPackPhotosV3: true,
       wholesaleShop: normalizedWholesaleShop,
       wholesaleRadius1hrFreeMigrated: true,
+      wholesaleRadius1hr50TierMigrated: true,
       wholesaleGingerMangoMigrated: true,
       aboutShowcase: {
         ...mergedShowcase,
@@ -1980,6 +2021,65 @@ export interface SyncWriteResult {
   error?: string;
 }
 
+export const DEFAULT_STARTER_REVIEWS: CustomerReview[] = [
+  {
+    id: 't-1',
+    fullName: 'Chef Marcus L.',
+    avatarUrl: '',
+    roleOrTitle: 'Executive Chef & Beverage Director',
+    location: 'Allentown, PA',
+    rating: 5,
+    reviewText:
+      'We introduced Delightful Juices Zobo and Ginger Mango to our brunch and dinner menus. The vibrant botanical color and balanced natural sweetness have made them top sellers. The wholesale cases arrive fresh every Tuesday without fail.',
+    productOrdered: 'Zobo & Ginger Mango (16oz & 18oz)',
+    categoryTag: 'Store & Café Wholesale',
+    status: 'approved',
+    createdAt: '2026-10-18T14:00:00Z',
+  },
+  {
+    id: 't-2',
+    fullName: 'Amina & Tunde K.',
+    avatarUrl: '',
+    roleOrTitle: 'Wedding Clients',
+    location: 'Bucks County, PA',
+    rating: 5,
+    reviewText:
+      'Delightful Juices crafted custom monogrammed 12oz bottles of Zobo and dairy-free Tigernut Milk for our wedding reception. Our 180 guests were blown away by the authentic West African heritage flavors. Unbelievably fresh!',
+    productOrdered: 'Custom Wedding Favor Bottles (Zobo & Kunu Aya)',
+    categoryTag: 'Wedding & Event',
+    status: 'approved',
+    createdAt: '2026-10-20T15:30:00Z',
+  },
+  {
+    id: 't-3',
+    fullName: 'Elena R.',
+    avatarUrl: '',
+    roleOrTitle: 'Weekly Home Delivery Subscriber',
+    location: 'Quakertown, PA',
+    rating: 5,
+    reviewText:
+      'The Pure Organic Ginger has completely replaced my afternoon coffee. You can feel the real ginger warmth instantly, and knowing it has zero artificial syrups makes it a staple in my fridge. Fast delivery every week!',
+    productOrdered: 'Pure Ginger & Variety Pack',
+    categoryTag: 'Home Delivery',
+    status: 'approved',
+    createdAt: '2026-10-24T11:15:00Z',
+  },
+  {
+    id: 't-4',
+    fullName: 'David W.',
+    avatarUrl: '',
+    roleOrTitle: 'Office Operations Manager',
+    location: 'Bethlehem, PA',
+    rating: 5,
+    reviewText:
+      'We replaced sugary soda cans with Delightful Juices in our tech hub kitchen. The team raves about the Tigernut Milk and Ginger Pineapple elixirs. Healthy, revitalizing, and our employee wellness satisfaction went up noticeably.',
+    productOrdered: 'Corporate Fridge Stocking (Bi-Weekly)',
+    categoryTag: 'Corporate Wellness',
+    status: 'approved',
+    createdAt: '2026-10-28T09:45:00Z',
+  },
+];
+
 class DataRepository {
   private listeners: Set<() => void> = new Set();
   private lastSyncAt = 0;
@@ -1995,6 +2095,9 @@ class DataRepository {
   private cmsPagesLoaded = false;
   private orders: Order[] = [];
   private inquiries: EventInquiry[] = [];
+  private approvedReviews: CustomerReview[] = [...DEFAULT_STARTER_REVIEWS];
+  private adminReviews: CustomerReview[] = [];
+  private reviewsTableExists = true;
 
   constructor() {
     purgeLegacyLocalState();
@@ -2017,6 +2120,7 @@ class DataRepository {
         } else {
           this.orders = [];
           this.inquiries = [];
+          this.adminReviews = [];
           this.notify();
         }
       }
@@ -2186,13 +2290,31 @@ class DataRepository {
         return remoteProducts;
       });
 
-      const [remoteContent, remoteNav, remotePages] = await Promise.all([
+      const [remoteContent, remoteNav, remotePages, remoteReviewsRes] = await Promise.all([
         supabaseService.fetchSiteContent(),
         supabaseService.fetchNavigation(),
         supabaseService.fetchCmsPages(),
+        supabaseService.fetchApprovedReviews(),
         heroSlidesPromise,
         productsPromise,
       ]);
+
+      if (remoteReviewsRes !== null) {
+        this.reviewsTableExists = remoteReviewsRes.tableExists;
+        const dbApproved = (remoteReviewsRes.reviews || []).filter(
+          (r) => r.status === 'approved'
+        );
+        if (remoteReviewsRes.tableExists) {
+          this.approvedReviews =
+            dbApproved.length > 0 ? dbApproved : [...DEFAULT_STARTER_REVIEWS];
+        } else {
+          const seenIds = new Set(dbApproved.map((r) => r.id));
+          this.approvedReviews = [
+            ...dbApproved,
+            ...DEFAULT_STARTER_REVIEWS.filter((r) => !seenIds.has(r.id)),
+          ];
+        }
+      }
 
       // 1. Apply live site content
       if (remoteContent) {
@@ -2267,17 +2389,22 @@ class DataRepository {
         this.cmsPagesLoaded = true;
       }
 
-      // 4. Fetch live orders & inquiries in parallel when authenticated
+      // 4. Fetch live orders, inquiries & full review queue in parallel when authenticated
       if (isAdminAuthenticated) {
-        const [remoteOrders, remoteInquiries] = await Promise.all([
+        const [remoteOrders, remoteInquiries, remoteAllReviews] = await Promise.all([
           supabaseService.fetchOrders(),
           supabaseService.fetchInquiries(),
+          supabaseService.fetchAllReviewsAdmin(),
         ]);
         if (remoteOrders !== null) {
           this.orders = remoteOrders;
         }
         if (remoteInquiries !== null) {
           this.inquiries = remoteInquiries;
+        }
+        if (!remoteAllReviews.error) {
+          this.reviewsTableExists = remoteAllReviews.tableExists;
+          this.adminReviews = remoteAllReviews.reviews;
         }
       }
 
@@ -2834,6 +2961,90 @@ class DataRepository {
     return this.buildWriteResult(ok);
   }
 
+  // --- CUSTOMER REVIEWS & MODERATION ---
+  public getApprovedReviews(): CustomerReview[] {
+    return this.approvedReviews.filter((r) => r.status === 'approved');
+  }
+
+  public getAdminReviews(): CustomerReview[] {
+    return this.adminReviews;
+  }
+
+  public isReviewsTableReady(): boolean {
+    return this.reviewsTableExists;
+  }
+
+  public async refreshApprovedReviews(): Promise<void> {
+    const res = await supabaseService.fetchApprovedReviews();
+    if (res !== null) {
+      this.reviewsTableExists = res.tableExists;
+      const dbApproved = (res.reviews || []).filter((r) => r.status === 'approved');
+      if (res.tableExists) {
+        this.approvedReviews =
+          dbApproved.length > 0 ? dbApproved : [...DEFAULT_STARTER_REVIEWS];
+      } else {
+        const seenIds = new Set(dbApproved.map((r) => r.id));
+        this.approvedReviews = [
+          ...dbApproved,
+          ...DEFAULT_STARTER_REVIEWS.filter((r) => !seenIds.has(r.id)),
+        ];
+      }
+      this.notify();
+    }
+  }
+
+  public async refreshAdminReviews(): Promise<{ error?: string }> {
+    const res = await supabaseService.fetchAllReviewsAdmin();
+    this.reviewsTableExists = res.tableExists;
+    if (!res.error) {
+      this.adminReviews = res.reviews;
+      this.notify();
+    }
+    return { error: res.error };
+  }
+
+  public async submitCustomerReview(payload: {
+    fullName: string;
+    avatarDataUrl?: string;
+    rating: number;
+    reviewText: string;
+    roleOrTitle?: string;
+    location?: string;
+    categoryTag: ReviewCategoryTag;
+    productOrdered?: string;
+  }): Promise<{ success: boolean; error?: string; review?: CustomerReview }> {
+    const res = await supabaseService.submitCustomerReview(payload);
+    if (res.success && res.review && supabaseService.getCurrentUser()) {
+      this.adminReviews = [res.review, ...this.adminReviews];
+      this.notify();
+    }
+    return res;
+  }
+
+  public async updateReviewStatus(
+    id: string,
+    status: ReviewStatus,
+    adminNote?: string
+  ): Promise<SyncWriteResult> {
+    const res = await supabaseService.updateCustomerReviewStatus(id, status, adminNote);
+    if (!res.success) {
+      return { synced: false, error: res.error || 'Failed to update review status.' };
+    }
+    await Promise.all([this.refreshAdminReviews(), this.refreshApprovedReviews()]);
+    return { synced: true };
+  }
+
+  public async deleteReview(id: string): Promise<SyncWriteResult> {
+    const res = await supabaseService.deleteCustomerReview(id);
+    if (!res.success) {
+      return { synced: false, error: res.error || 'Failed to delete review.' };
+    }
+    this.adminReviews = this.adminReviews.filter((r) => r.id !== id);
+    await this.refreshApprovedReviews();
+    this.notify();
+    return { synced: true };
+  }
+
   // --- SUPABASE LIVE STATUS ---
   public getSupabaseConfig(): SupabaseConfig {
     return supabaseService.getConfig();
@@ -2873,6 +3084,7 @@ class DataRepository {
     await supabaseService.signOut();
     this.orders = [];
     this.inquiries = [];
+    this.adminReviews = [];
     this.notify();
   }
 }
@@ -3196,4 +3408,42 @@ SET
   signature_promise = REPLACE(signature_promise, 'with our signature DelightOil in every bottle', 'handcrafted by Delightful Juices with pure botanicals'),
   updated_at = NOW()
 WHERE key = 'main';
+
+-- 13. Customer Reviews & Admin Moderation Table
+CREATE TABLE IF NOT EXISTS public.reviews (
+  id TEXT PRIMARY KEY,
+  full_name TEXT NOT NULL,
+  avatar_url TEXT DEFAULT '',
+  rating INTEGER NOT NULL CHECK (rating >= 1 AND rating <= 5),
+  review_text TEXT NOT NULL,
+  role_or_title TEXT DEFAULT '',
+  location TEXT DEFAULT '',
+  category_tag TEXT NOT NULL DEFAULT 'Retail Customer',
+  product_ordered TEXT DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),
+  admin_note TEXT DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_reviews_status ON public.reviews(status);
+CREATE INDEX IF NOT EXISTS idx_reviews_created_at ON public.reviews(created_at DESC);
+
+ALTER TABLE public.reviews ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Public read approved reviews" ON public.reviews;
+CREATE POLICY "Public read approved reviews"
+  ON public.reviews FOR SELECT
+  USING (status = 'approved' OR auth.role() = 'authenticated');
+
+DROP POLICY IF EXISTS "Public submit pending reviews" ON public.reviews;
+CREATE POLICY "Public submit pending reviews"
+  ON public.reviews FOR INSERT
+  WITH CHECK (status = 'pending');
+
+DROP POLICY IF EXISTS "Admin manage all reviews" ON public.reviews;
+CREATE POLICY "Admin manage all reviews"
+  ON public.reviews FOR ALL
+  USING (auth.role() = 'authenticated')
+  WITH CHECK (auth.role() = 'authenticated');
 `;

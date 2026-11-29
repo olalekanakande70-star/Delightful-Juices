@@ -27,7 +27,7 @@ import {
 import confetti from 'canvas-confetti';
 
 export type WholesaleBottleSize = '12oz' | '16oz' | '18oz';
-export type WholesaleDeliveryZone = 'radius_1hr' | 'radius_2hr_plus' | 'pickup';
+export type WholesaleDeliveryZone = 'radius_1hr' | 'radius_1hr_standard' | 'radius_2hr_plus' | 'pickup';
 
 interface WholesaleCartLine {
   id: string; // `${productId}-${size}`
@@ -1214,7 +1214,7 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
                     <label className="block text-[11px] font-bold uppercase tracking-wider text-[#1B4D2E]/70 mb-1.5">
                       Delivery Travel Radius
                     </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {activeDeliveryOptions.map((opt) => (
                         <button
                           key={opt.id}

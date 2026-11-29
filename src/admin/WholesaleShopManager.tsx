@@ -517,12 +517,12 @@ export const WholesaleShopManager: React.FC<WholesaleShopManagerProps> = ({
               Wholesale Delivery Radius &amp; Fees
             </h3>
             <p className="text-xs text-[#1B4D2E]/70">
-              Adjust travel radius delivery rates ($0 under 1 hr travel radius, $100 for 2 hrs+, or Kitchen Pickup).
+              Adjust travel radius delivery rates ($0 under 1 hr travel radius, $50 for 1 hr travel radius, $100 for 2 hrs+, or Kitchen Pickup).
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {settings.deliveryOptions.map((opt) => (
             <div
               key={opt.id}
