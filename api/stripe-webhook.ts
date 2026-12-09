@@ -4,6 +4,10 @@ import {
   getServiceSupabaseClient,
   getWebhookVerificationCandidates,
 } from './_lib/stripeGateway.ts';
+import {
+  sendOrderNotificationEmail,
+  OrderRecordForEmail,
+} from './_lib/orderEmail.ts';
 
 // Required by Vercel serverless functions so req stream stays intact for Stripe signature verification
 export const config = {
@@ -176,9 +180,26 @@ async function applyOrderPaymentUpdate(
     fullPatch.stripe_payment_intent_id = refs.paymentIntentId;
   }
 
+  const notifyPaidOrder = async () => {
+    if (outcome !== 'paid') return;
+    try {
+      const { data: fullOrder } = await supabase
+        .from('orders')
+        .select('*')
+        .eq('id', order.id)
+        .maybeSingle();
+      if (fullOrder) {
+        await sendOrderNotificationEmail(fullOrder as OrderRecordForEmail, 'payment_confirmed');
+      }
+    } catch (emailErr: any) {
+      console.warn('Order payment confirmation email notice:', emailErr?.message || emailErr);
+    }
+  };
+
   if (hasPaymentStatusColumn) {
     const { error } = await supabase.from('orders').update(fullPatch).eq('id', order.id);
     if (!error) {
+      await notifyPaidOrder();
       return { matched: true, updated: true, outcome, status: nextStatus };
     }
     if (!isMissingColumnError(error)) {
@@ -198,6 +219,7 @@ async function applyOrderPaymentUpdate(
     if (fallbackErr) {
       throw new Error(`Supabase fallback order update failed: ${fallbackErr.message}`);
     }
+    await notifyPaidOrder();
     return { matched: true, updated: true, outcome, status: nextStatus };
   }
 

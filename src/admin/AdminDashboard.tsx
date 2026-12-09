@@ -71,7 +71,9 @@ import {
   Layers,
   Monitor,
   Users,
-  Star
+  Star,
+  Mail,
+  Send
 } from 'lucide-react';
 
 interface AdminDashboardProps {
@@ -130,6 +132,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onNavig
   const [saveSuccessNotice, setSaveSuccessNotice] = useState<string | null>(null);
   const [confirmDeleteProdId, setConfirmDeleteProdId] = useState<string | null>(null);
   const [isSyncingShopMenu, setIsSyncingShopMenu] = useState(false);
+  const [orderEmailStatus, setOrderEmailStatus] = useState<{
+    configured: boolean;
+    provider: 'resend' | 'smtp' | 'none';
+    recipient: string;
+    smtpHost?: string;
+    hasFromAddress?: boolean;
+  } | null>(null);
+  const [isSendingTestEmail, setIsSendingTestEmail] = useState(false);
+  const [resendingOrderId, setResendingOrderId] = useState<string | null>(null);
 
   // Subscribe to live repository & Supabase Auth changes
   useEffect(() => {
@@ -163,6 +174,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onNavig
       unsubscribeAuth();
     };
   }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated || activeTab !== 'orders') return;
+    let cancelled = false;
+    supabaseService.getOrderEmailStatus().then((status) => {
+      if (!cancelled && status) {
+        setOrderEmailStatus(status);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated, activeTab]);
 
   const showToast = (msg: string) => {
     setSaveSuccessNotice(msg);
@@ -2042,6 +2066,68 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onNavig
                 </div>
               </div>
 
+              {/* Order Email Notification Status */}
+              <div className="bg-white p-4 sm:p-5 rounded-3xl border border-[#1B4D2E]/10 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start space-x-3">
+                  <div className="w-10 h-10 rounded-2xl bg-[#1B4D2E]/10 text-[#1B4D2E] flex items-center justify-center shrink-0">
+                    <Mail className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-bold text-sm text-[#1B4D2E]">
+                        Order Email Alerts → {orderEmailStatus?.recipient || 'delightfuljuicess@gmail.com'}
+                      </span>
+                      {orderEmailStatus ? (
+                        orderEmailStatus.configured ? (
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-100 text-emerald-800">
+                            Active ({orderEmailStatus.provider === 'resend' ? 'Resend API' : `SMTP · ${orderEmailStatus.smtpHost || 'smtp.gmail.com'}`})
+                          </span>
+                        ) : (
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-100 text-amber-800">
+                            Server Email Credentials Needed
+                          </span>
+                        )
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-gray-100 text-gray-600">
+                          Checking status...
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[#1B4D2E]/70">
+                      Every retail and wholesale customer order (plus Stripe payment confirmations) sends an alert automatically to{' '}
+                      <span className="font-semibold text-[#1B4D2E]">
+                        {orderEmailStatus?.recipient || 'delightfuljuicess@gmail.com'}
+                      </span>
+                      .
+                      {orderEmailStatus && !orderEmailStatus.configured && (
+                        <span>
+                          {' '}Add <code className="bg-amber-50 px-1 rounded text-[11px]">SMTP_USER</code> &amp;{' '}
+                          <code className="bg-amber-50 px-1 rounded text-[11px]">SMTP_PASS</code> (Gmail App Password) or{' '}
+                          <code className="bg-amber-50 px-1 rounded text-[11px]">RESEND_API_KEY</code> in server environment variables to enable live delivery.
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isSendingTestEmail}
+                  onClick={async () => {
+                    setIsSendingTestEmail(true);
+                    const res = await supabaseService.sendTestOrderEmail();
+                    setIsSendingTestEmail(false);
+                    showToast(res.message);
+                    const refreshed = await supabaseService.getOrderEmailStatus();
+                    if (refreshed) setOrderEmailStatus(refreshed);
+                  }}
+                  className="bg-[#1B4D2E] hover:bg-[#143a22] disabled:opacity-60 text-[#FFF8E7] font-bold text-xs py-2.5 px-4 rounded-xl flex items-center justify-center space-x-1.5 shrink-0 cursor-pointer transition-colors"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{isSendingTestEmail ? 'Sending Test...' : 'Send Test Email'}</span>
+                </button>
+              </div>
+
               {/* Orders List */}
               <div className="space-y-4">
                 {orders
@@ -2087,6 +2173,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onNavig
                               </span>
                             </span>
                           )}
+                          {(ord.paymentMethod === 'check_payment' ||
+                            String(ord.notes || '').includes('[Payment Method: Check Payment]')) && (
+                            <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-900">
+                              Check Payment
+                            </span>
+                          )}
                         </div>
 
                         <div className="text-xs text-gray-500">
@@ -2126,9 +2218,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onNavig
                           <div className="font-extrabold text-base text-[#1B4D2E]">
                             ${ord.total.toFixed(2)}
                           </div>
-                          <div className="text-gray-600 capitalize">
-                            Method: {ord.paymentMethod.replace('_', ' ')}
+                          <div className="text-gray-700 font-semibold">
+                            Method:{' '}
+                            {ord.paymentMethod === 'check_payment' ||
+                            String(ord.notes || '').includes('[Payment Method: Check Payment]')
+                              ? 'Check Payment'
+                              : ord.paymentMethod.replace(/_/g, ' ')}
                           </div>
+                          {(ord.paymentMethod === 'check_payment' ||
+                            String(ord.notes || '').includes('[Payment Method: Check Payment]')) && (
+                            <div className="text-[11px] font-bold text-blue-900 mt-0.5">
+                              Regular Invoice (Collect by Cheque): $
+                              {(ord.subtotal + ord.deliveryFee).toFixed(2)}
+                            </div>
+                          )}
                           {ord.deliveryFee > 0 && (
                             <div className="text-[10px] text-gray-500">
                               (Includes ${ord.deliveryFee.toFixed(2)} delivery fee)
@@ -2179,17 +2282,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onClose, onNavig
                           )}
                         </div>
 
-                        <a
-                          href={`https://wa.me/${ord.customerPhone.replace(/[^0-9]/g, '')}?text=Hello%20${encodeURIComponent(
-                            ord.customerName
-                          )}%2C%20this%20is%20Delightful%20Juices%20regarding%20your%20order%20${ord.orderNumber}.`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2 px-3.5 rounded-xl flex items-center space-x-1.5 cursor-pointer shadow-xs"
-                        >
-                          <MessageCircle className="w-3.5 h-3.5" />
-                          <span>WhatsApp Customer</span>
-                        </a>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={resendingOrderId === ord.id}
+                            onClick={async () => {
+                              setResendingOrderId(ord.id);
+                              const res = await supabaseService.resendOrderNotification(ord.id, ord.orderNumber);
+                              setResendingOrderId(null);
+                              showToast(res.message);
+                            }}
+                            className="bg-[#FFF8E7] hover:bg-[#f4ebd4] disabled:opacity-60 text-[#1B4D2E] border border-[#1B4D2E]/20 font-bold text-xs py-2 px-3.5 rounded-xl flex items-center space-x-1.5 cursor-pointer transition-colors"
+                          >
+                            <Mail className="w-3.5 h-3.5" />
+                            <span>{resendingOrderId === ord.id ? 'Emailing...' : 'Email Copy'}</span>
+                          </button>
+
+                          <a
+                            href={`https://wa.me/${ord.customerPhone.replace(/[^0-9]/g, '')}?text=Hello%20${encodeURIComponent(
+                              ord.customerName
+                            )}%2C%20this%20is%20Delightful%20Juices%20regarding%20your%20order%20${ord.orderNumber}.`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2 px-3.5 rounded-xl flex items-center space-x-1.5 cursor-pointer shadow-xs"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>WhatsApp Customer</span>
+                          </a>
+                        </div>
                       </div>
                     </div>
                   ))}

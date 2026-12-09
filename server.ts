@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import adminUsersHandler from './api/admin-users.ts';
 import createCheckoutSessionHandler from './api/create-checkout-session.ts';
+import orderNotifyHandler from './api/order-notify.ts';
 import publicConfigHandler from './api/public-config.ts';
 import reviewsHandler from './api/reviews.ts';
 import stripeGatewayHandler from './api/stripe-gateway.ts';
@@ -76,6 +77,15 @@ async function startServer() {
   app.all('/api/reviews', async (req, res) => {
     try {
       await reviewsHandler(req, res);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : 'Internal server error';
+      res.status(500).json({ error: 'SERVER_ERROR', message });
+    }
+  });
+
+  app.all('/api/order-notify', async (req, res) => {
+    try {
+      await orderNotifyHandler(req, res);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Internal server error';
       res.status(500).json({ error: 'SERVER_ERROR', message });

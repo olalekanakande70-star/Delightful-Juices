@@ -71,7 +71,13 @@ export interface Order {
   subtotal: number;
   deliveryFee: number;
   total: number;
-  paymentMethod: 'zelle' | 'cash_on_delivery' | 'card_at_pickup' | 'whatsapp_order' | 'stripe_card';
+  paymentMethod:
+    | 'zelle'
+    | 'cash_on_delivery'
+    | 'card_at_pickup'
+    | 'whatsapp_order'
+    | 'stripe_card'
+    | 'check_payment';
   paymentStatus?: 'pending' | 'paid' | 'failed';
   stripeSessionId?: string;
   stripePaymentIntentId?: string;
@@ -298,6 +304,13 @@ export interface WholesaleDeliveryConfig {
   enabled: boolean;
 }
 
+export interface WholesaleCheckCouponConfig {
+  enabled: boolean;
+  code: string;
+  label: string;
+  description: string;
+}
+
 export interface WholesaleShopSettings {
   enabled: boolean;
   showProductImages?: boolean;
@@ -307,6 +320,7 @@ export interface WholesaleShopSettings {
   products: WholesaleShopProductItem[];
   sizeTiers: WholesaleSizeTierConfig[];
   deliveryOptions: WholesaleDeliveryConfig[];
+  checkCoupon?: WholesaleCheckCouponConfig;
 }
 
 export interface BrandSettings {

@@ -662,6 +662,13 @@ export const DEFAULT_WHOLESALE_SHOP: WholesaleShopSettings = {
       enabled: true,
     },
   ],
+  checkCoupon: {
+    enabled: true,
+    code: 'CHECKPAY',
+    label: 'Supermarket Check Payment',
+    description:
+      'For approved supermarket & wholesale cheque accounts: places the order at regular case pricing, sets the online checkout total to $0.00, and records payment method as Check Payment for separate cheque collection.',
+  },
 };
 
 export const DEFAULT_ABOUT_SHOWCASE: AboutShowcaseSettings = {
@@ -1770,6 +1777,21 @@ function normalizeSiteContent(raw: SiteContent): SiteContent {
           }))
         : DEFAULT_WHOLESALE_SHOP.sizeTiers,
     deliveryOptions: finalDeliveryOptions,
+    checkCoupon: rawWholesaleShopSource.checkCoupon
+      ? {
+          enabled: rawWholesaleShopSource.checkCoupon.enabled !== false,
+          code:
+            (rawWholesaleShopSource.checkCoupon.code || DEFAULT_WHOLESALE_SHOP.checkCoupon!.code)
+              .trim()
+              .toUpperCase() || DEFAULT_WHOLESALE_SHOP.checkCoupon!.code,
+          label:
+            (rawWholesaleShopSource.checkCoupon.label || '').trim() ||
+            DEFAULT_WHOLESALE_SHOP.checkCoupon!.label,
+          description:
+            (rawWholesaleShopSource.checkCoupon.description || '').trim() ||
+            DEFAULT_WHOLESALE_SHOP.checkCoupon!.description,
+        }
+      : { ...DEFAULT_WHOLESALE_SHOP.checkCoupon! },
   };
 
   const rawHours = (raw.operatingHours || '').trim();
@@ -2659,6 +2681,22 @@ class DataRepository {
         ...d,
         enabled: d.enabled !== false,
       })),
+      checkCoupon: wholesaleShop.checkCoupon
+        ? {
+            enabled: wholesaleShop.checkCoupon.enabled !== false,
+            code:
+              (wholesaleShop.checkCoupon.code || DEFAULT_WHOLESALE_SHOP.checkCoupon!.code)
+                .trim()
+                .toUpperCase()
+                .slice(0, 32) || DEFAULT_WHOLESALE_SHOP.checkCoupon!.code,
+            label:
+              (wholesaleShop.checkCoupon.label || '').trim() ||
+              DEFAULT_WHOLESALE_SHOP.checkCoupon!.label,
+            description:
+              (wholesaleShop.checkCoupon.description || '').trim() ||
+              DEFAULT_WHOLESALE_SHOP.checkCoupon!.description,
+          }
+        : { ...DEFAULT_WHOLESALE_SHOP.checkCoupon! },
     };
     const defaultBranding: BrandSettings = {
       logoText: 'Delightful Juices',
@@ -2890,7 +2928,10 @@ class DataRepository {
     this.orders = [newOrder, ...this.orders];
     this.notify();
     await supabaseService.ensurePublicConfig();
-    await supabaseService.insertOrder(newOrder);
+    const inserted = await supabaseService.insertOrder(newOrder);
+    if (inserted) {
+      await supabaseService.notifyOrderPlaced(newOrder.id, newOrder.orderNumber);
+    }
     return newOrder;
   }
 
@@ -2904,8 +2945,11 @@ class DataRepository {
     };
     this.orders = [newOrder, ...this.orders];
     this.notify();
-    supabaseService.ensurePublicConfig().then(() => {
-      supabaseService.insertOrder(newOrder);
+    supabaseService.ensurePublicConfig().then(async () => {
+      const inserted = await supabaseService.insertOrder(newOrder);
+      if (inserted) {
+        await supabaseService.notifyOrderPlaced(newOrder.id, newOrder.orderNumber);
+      }
     });
     return newOrder;
   }

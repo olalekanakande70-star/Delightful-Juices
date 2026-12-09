@@ -12,6 +12,7 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  FileText,
   MapPin,
   MessageCircle,
   Minus,
@@ -20,6 +21,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Store,
+  Tag,
   Trash2,
   Truck,
   X,
@@ -125,8 +127,15 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
   const [deliveryDate, setDeliveryDate] = useState('');
   const [notes, setNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<
-    'stripe_card' | 'zelle' | 'whatsapp_order' | 'cash_on_delivery'
+    'stripe_card' | 'zelle' | 'whatsapp_order' | 'cash_on_delivery' | 'check_payment'
   >(content.stripe?.enabled !== false ? 'stripe_card' : 'zelle');
+  const [couponInput, setCouponInput] = useState('');
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [appliedCheckCoupon, setAppliedCheckCoupon] = useState<{
+    code: string;
+    label: string;
+    description: string;
+  } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [completedOrder, setCompletedOrder] = useState<Order | null>(null);
@@ -229,7 +238,19 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
   const selectedDeliveryOption =
     activeDeliveryOptions.find((opt) => opt.id === deliveryZone) || activeDeliveryOptions[0];
   const deliveryFee = wholesaleCart.length > 0 ? selectedDeliveryOption.fee : 0;
-  const grandTotal = subtotal + deliveryFee;
+  const checkCouponConfig = wholesaleConfig.checkCoupon || DEFAULT_WHOLESALE_SHOP.checkCoupon;
+  const configuredCouponCode = (checkCouponConfig?.code || '').trim().toUpperCase();
+  const isCheckCouponEnabled = Boolean(
+    checkCouponConfig && checkCouponConfig.enabled !== false && configuredCouponCode
+  );
+  const effectiveAppliedCheckCoupon =
+    appliedCheckCoupon && isCheckCouponEnabled && appliedCheckCoupon.code === configuredCouponCode
+      ? appliedCheckCoupon
+      : null;
+  const isCheckCouponActive = Boolean(effectiveAppliedCheckCoupon);
+  const regularGrandTotal = subtotal + deliveryFee;
+  const couponDiscount = isCheckCouponActive ? regularGrandTotal : 0;
+  const grandTotal = isCheckCouponActive ? 0 : regularGrandTotal;
 
   if (wholesaleConfig.enabled === false) {
     return null;
@@ -293,6 +314,38 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
     setWholesaleCart((prev) => prev.filter((l) => l.id !== lineId));
   };
 
+  const handleApplyCoupon = () => {
+    setCouponError(null);
+    const entered = couponInput.trim().toUpperCase();
+    if (!entered) {
+      setCouponError('Please enter your supermarket wholesale coupon code.');
+      return;
+    }
+    if (!isCheckCouponEnabled || !checkCouponConfig) {
+      setCouponError('Wholesale check payment coupons are currently unavailable.');
+      return;
+    }
+    if (entered !== configuredCouponCode) {
+      setCouponError('Invalid wholesale coupon code. Please verify and try again.');
+      return;
+    }
+    setAppliedCheckCoupon({
+      code: configuredCouponCode,
+      label: checkCouponConfig.label || 'Supermarket Check Payment',
+      description:
+        checkCouponConfig.description ||
+        'Regular wholesale prices recorded; online checkout total set to $0.00 for Check Payment.',
+    });
+    setPaymentMethod('check_payment');
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCheckCoupon(null);
+    setCouponInput('');
+    setCouponError(null);
+    setPaymentMethod(content.stripe?.enabled !== false ? 'stripe_card' : 'zelle');
+  };
+
   const wholesaleWhatsAppUrl = (() => {
     if (enrichedCart.length === 0) {
       return `https://wa.me/${content.whatsappNumber}?text=${encodeURIComponent(
@@ -312,8 +365,12 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
       `Hello Delightful Juices Wholesale Team! I would like to place a wholesale order:\n\n` +
         `${linesText}\n\n` +
         `*Total Cases:* ${totalCases} cases (${totalBottles} bottles)\n` +
-        `*Subtotal:* $${subtotal.toFixed(2)}\n` +
+        `*Subtotal (Regular Price):* $${subtotal.toFixed(2)}\n` +
         `*Delivery Option:* ${selectedDeliveryOption.label} ($${deliveryFee.toFixed(2)})\n` +
+        (isCheckCouponActive && effectiveAppliedCheckCoupon
+          ? `*Coupon Applied:* ${effectiveAppliedCheckCoupon.code} (-$${couponDiscount.toFixed(2)})\n` +
+            `*Payment Method:* Check Payment (Invoice $${regularGrandTotal.toFixed(2)} collected separately by cheque)\n`
+          : '') +
         `*Order Total:* $${grandTotal.toFixed(2)}\n\n` +
         `Please confirm availability and schedule.`
     )}`;
@@ -339,6 +396,14 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
     setIsSubmitting(true);
     setStripeNotice(null);
 
+    const effectivePaymentMethod: Order['paymentMethod'] = isCheckCouponActive
+      ? 'check_payment'
+      : paymentMethod === 'check_payment'
+      ? content.stripe?.enabled !== false
+        ? 'stripe_card'
+        : 'zelle'
+      : paymentMethod;
+
     const orderItems = enrichedCart.map((line) => ({
       productId: `wholesale-${line.productId}-${line.size}`,
       productName: `${line.productName} — Wholesale 12-Pack (${line.size})`,
@@ -353,6 +418,11 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
     const orderNotes = [
       businessName.trim() ? `Business: ${businessName.trim()}` : '',
       `Wholesale Delivery Zone: ${selectedDeliveryOption.label}`,
+      isCheckCouponActive && effectiveAppliedCheckCoupon
+        ? `Check Payment Coupon: ${effectiveAppliedCheckCoupon.code} | Regular Invoice Value: $${regularGrandTotal.toFixed(
+            2
+          )} | Payment Method: Check Payment (Collect Separately by Cheque)`
+        : '',
       notes.trim() ? `Notes: ${notes.trim()}` : '',
     ]
       .filter(Boolean)
@@ -375,13 +445,13 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
       items: orderItems,
       subtotal,
       deliveryFee,
-      total: grandTotal,
-      paymentMethod,
+      total: isCheckCouponActive ? 0 : regularGrandTotal,
+      paymentMethod: effectivePaymentMethod,
       paymentStatus: 'pending',
       status: 'pending',
     });
 
-    if (paymentMethod === 'stripe_card') {
+    if (effectivePaymentMethod === 'stripe_card') {
       try {
         const response = await fetch('/api/create-checkout-session', {
           method: 'POST',
@@ -430,6 +500,10 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
       setIsSubmitting(false);
       setCompletedOrder(newOrder);
       setWholesaleCart([]);
+      setAppliedCheckCoupon(null);
+      setCouponInput('');
+      setCouponError(null);
+      setPaymentMethod(content.stripe?.enabled !== false ? 'stripe_card' : 'zelle');
       try {
         confetti({
           particleCount: 90,
@@ -957,6 +1031,67 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
               </div>
             </div>
 
+            {/* Supermarket Check Payment Coupon */}
+            {isCheckCouponEnabled && (
+              <div className="space-y-2 pt-2 border-t border-[#1B4D2E]/15">
+                <label className="block text-xs font-extrabold uppercase tracking-wider text-[#1B4D2E]/75">
+                  Wholesale Coupon Code
+                </label>
+
+                {isCheckCouponActive && effectiveAppliedCheckCoupon ? (
+                  <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-3 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center space-x-1.5 font-extrabold text-emerald-900">
+                        <Tag className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>{effectiveAppliedCheckCoupon.code} Applied</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleRemoveCoupon}
+                        className="text-[11px] font-bold text-red-700 hover:underline cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                    <div className="text-[11px] font-semibold text-emerald-800">
+                      Payment Method: <strong>Check Payment</strong> · Total Due Online: <strong>$0.00</strong>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={couponInput}
+                        onChange={(e) => {
+                          setCouponInput(e.target.value.toUpperCase());
+                          if (couponError) setCouponError(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleApplyCoupon();
+                          }
+                        }}
+                        placeholder="Enter supermarket coupon"
+                        className="flex-1 bg-white border border-[#1B4D2E]/20 rounded-xl px-3 py-2 text-xs font-mono uppercase text-[#1B4D2E]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleApplyCoupon}
+                        className="bg-[#1B4D2E] hover:bg-[#143822] text-[#FFF8E7] font-bold text-xs px-3.5 py-2 rounded-xl cursor-pointer shrink-0"
+                      >
+                        Apply
+                      </button>
+                    </div>
+                    {couponError && (
+                      <p className="text-[11px] font-semibold text-red-700">{couponError}</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* Totals Breakdown */}
             <div className="space-y-1.5 pt-2 border-t border-[#1B4D2E]/15 text-xs tabular-nums">
               <div className="flex justify-between text-[#1B4D2E]/80">
@@ -975,10 +1110,27 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
                   {deliveryFee === 0 ? '$0.00 (Free)' : `$${deliveryFee.toFixed(2)}`}
                 </span>
               </div>
+              {isCheckCouponActive && effectiveAppliedCheckCoupon && (
+                <>
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span>Coupon ({effectiveAppliedCheckCoupon.code} · Check Payment)</span>
+                    <span>-${couponDiscount.toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-[#1B4D2E]/80 font-semibold">
+                    <span>Payment Method</span>
+                    <span className="font-extrabold text-[#1B4D2E]">Check Payment</span>
+                  </div>
+                </>
+              )}
               <div className="flex justify-between items-baseline pt-2 border-t border-[#1B4D2E]/15 text-base font-black text-[#1B4D2E]">
                 <span>Wholesale Total</span>
                 <span className="text-xl">${grandTotal.toFixed(2)}</span>
               </div>
+              {isCheckCouponActive && regularGrandTotal > 0 && (
+                <p className="text-[11px] text-[#1B4D2E]/75 pt-1">
+                  Regular invoice amount of <strong>${regularGrandTotal.toFixed(2)}</strong> is recorded and collected separately by cheque.
+                </p>
+              )}
             </div>
 
             {/* Primary Order CTA */}
@@ -1084,6 +1236,26 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
                       </span>
                     </div>
                     <div className="flex justify-between">
+                      <span className="text-[#1B4D2E]/70">Payment Method:</span>
+                      <span className="font-extrabold text-[#1B4D2E]">
+                        {completedOrder.paymentMethod === 'check_payment'
+                          ? 'Check Payment'
+                          : completedOrder.paymentMethod === 'stripe_card'
+                          ? 'Credit / Business Card'
+                          : completedOrder.paymentMethod === 'zelle'
+                          ? 'Zelle Business Transfer'
+                          : 'Pay on Delivery'}
+                      </span>
+                    </div>
+                    {completedOrder.paymentMethod === 'check_payment' && (
+                      <div className="flex justify-between">
+                        <span className="text-[#1B4D2E]/70">Regular Invoice (Collect by Cheque):</span>
+                        <span className="font-bold text-[#1B4D2E]">
+                          ${(completedOrder.subtotal + completedOrder.deliveryFee).toFixed(2)}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex justify-between">
                       <span className="text-[#1B4D2E]/70">Order Total:</span>
                       <span className="font-black text-sm text-[#1B4D2E]">
                         ${completedOrder.total.toFixed(2)}
@@ -1132,7 +1304,7 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
                     </div>
                   )}
 
-                  <div className="bg-[#FFF8E7] p-3.5 rounded-2xl border border-[#1B4D2E]/15 flex items-center justify-between text-xs tabular-nums">
+                  <div className="bg-[#FFF8E7] p-3.5 rounded-2xl border border-[#1B4D2E]/15 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
                     <div>
                       <span className="font-bold text-[#1B4D2E]">Cases: </span>
                       <span>
@@ -1145,10 +1317,73 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
                         {deliveryFee === 0 ? '$0.00 (Free)' : `$${deliveryFee.toFixed(2)}`}
                       </span>
                     </div>
+                    {isCheckCouponActive && (
+                      <div className="text-emerald-800 font-bold">
+                        Coupon: -${couponDiscount.toFixed(2)}
+                      </div>
+                    )}
                     <div className="font-black text-sm text-[#1B4D2E]">
                       Total: ${grandTotal.toFixed(2)}
                     </div>
                   </div>
+
+                  {/* Coupon Input Inside Checkout Modal */}
+                  {isCheckCouponEnabled && (
+                    <div className="bg-[#FFF8E7]/70 p-3.5 rounded-2xl border border-[#1B4D2E]/15 space-y-2">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-[#1B4D2E]/75">
+                        Wholesale Supermarket Coupon (Optional)
+                      </label>
+                      {isCheckCouponActive && effectiveAppliedCheckCoupon ? (
+                        <div className="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-300 rounded-xl px-3 py-2 text-xs">
+                          <div className="flex items-center space-x-2 text-emerald-900 font-bold">
+                            <Tag className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            <span>
+                              {effectiveAppliedCheckCoupon.code} applied — Payment Method:{' '}
+                              <strong>Check Payment</strong> ($0.00)
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleRemoveCoupon}
+                            className="text-[11px] font-bold text-red-700 hover:underline cursor-pointer shrink-0"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={couponInput}
+                              onChange={(e) => {
+                                setCouponInput(e.target.value.toUpperCase());
+                                if (couponError) setCouponError(null);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleApplyCoupon();
+                                }
+                              }}
+                              placeholder="Enter wholesale coupon code"
+                              className="flex-1 bg-white border border-[#1B4D2E]/20 rounded-xl px-3 py-2 text-xs font-mono uppercase text-[#1B4D2E]"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleApplyCoupon}
+                              className="bg-[#1B4D2E] hover:bg-[#143822] text-[#FFF8E7] font-bold text-xs px-4 py-2 rounded-xl cursor-pointer shrink-0"
+                            >
+                              Apply Coupon
+                            </button>
+                          </div>
+                          {couponError && (
+                            <p className="text-[11px] font-semibold text-red-700">{couponError}</p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
@@ -1285,81 +1520,105 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
                     <label className="block text-[11px] font-bold uppercase tracking-wider text-[#1B4D2E]/70 mb-1.5">
                       Payment Method
                     </label>
-                    <div className="space-y-2">
-                      {content.stripe?.enabled !== false && (
+                    {isCheckCouponActive && effectiveAppliedCheckCoupon ? (
+                      <div className="p-3.5 rounded-2xl border-2 border-[#1B4D2E] bg-[#FFF8E7] space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center space-x-2">
+                            <FileText className="w-4 h-4 text-[#1B4D2E]" />
+                            <span className="font-extrabold text-sm text-[#1B4D2E]">
+                              Check Payment
+                            </span>
+                          </div>
+                          <span className="text-xs font-black text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                            $0.00 Due Now
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#1B4D2E]/80 leading-relaxed">
+                          {effectiveAppliedCheckCoupon.description ||
+                            'Order placed at regular wholesale pricing; payment will be collected separately by cheque.'}
+                        </p>
+                        <p className="text-[11px] font-bold text-[#1B4D2E] tabular-nums">
+                          Regular Invoice Value: ${regularGrandTotal.toFixed(2)} (Coupon:{' '}
+                          {effectiveAppliedCheckCoupon.code})
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {content.stripe?.enabled !== false && (
+                          <label
+                            className={`flex items-center space-x-3 p-3 rounded-2xl border-2 cursor-pointer ${
+                              paymentMethod === 'stripe_card'
+                                ? 'bg-emerald-50/70 border-emerald-600'
+                                : 'bg-white border-gray-200'
+                            }`}
+                          >
+                            <input
+                              type="radio"
+                              name="wholesale_payment"
+                              checked={paymentMethod === 'stripe_card'}
+                              onChange={() => setPaymentMethod('stripe_card')}
+                              className="w-4 h-4 accent-emerald-700"
+                            />
+                            <div className="text-xs">
+                              <div className="font-bold text-[#1B4D2E]">
+                                Credit / Business Card (Stripe Checkout)
+                              </div>
+                              <div className="text-[#1B4D2E]/70">
+                                Instant card payment with automated receipt
+                              </div>
+                            </div>
+                          </label>
+                        )}
+
                         <label
-                          className={`flex items-center space-x-3 p-3 rounded-2xl border-2 cursor-pointer ${
-                            paymentMethod === 'stripe_card'
-                              ? 'bg-emerald-50/70 border-emerald-600'
+                          className={`flex items-center space-x-3 p-3 rounded-2xl border cursor-pointer ${
+                            paymentMethod === 'zelle'
+                              ? 'bg-[#FFF8E7] border-[#1B4D2E]'
                               : 'bg-white border-gray-200'
                           }`}
                         >
                           <input
                             type="radio"
                             name="wholesale_payment"
-                            checked={paymentMethod === 'stripe_card'}
-                            onChange={() => setPaymentMethod('stripe_card')}
-                            className="w-4 h-4 accent-emerald-700"
+                            checked={paymentMethod === 'zelle'}
+                            onChange={() => setPaymentMethod('zelle')}
+                            className="w-4 h-4 accent-[#1B4D2E]"
                           />
                           <div className="text-xs">
                             <div className="font-bold text-[#1B4D2E]">
-                              Credit / Business Card (Stripe Checkout)
+                              Zelle Business Transfer
                             </div>
                             <div className="text-[#1B4D2E]/70">
-                              Instant card payment with automated receipt
+                              Send directly to (484) 792-8023 / Delightful Juices
                             </div>
                           </div>
                         </label>
-                      )}
 
-                      <label
-                        className={`flex items-center space-x-3 p-3 rounded-2xl border cursor-pointer ${
-                          paymentMethod === 'zelle'
-                            ? 'bg-[#FFF8E7] border-[#1B4D2E]'
-                            : 'bg-white border-gray-200'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="wholesale_payment"
-                          checked={paymentMethod === 'zelle'}
-                          onChange={() => setPaymentMethod('zelle')}
-                          className="w-4 h-4 accent-[#1B4D2E]"
-                        />
-                        <div className="text-xs">
-                          <div className="font-bold text-[#1B4D2E]">
-                            Zelle Business Transfer
+                        <label
+                          className={`flex items-center space-x-3 p-3 rounded-2xl border cursor-pointer ${
+                            paymentMethod === 'cash_on_delivery'
+                              ? 'bg-[#FFF8E7] border-[#1B4D2E]'
+                              : 'bg-white border-gray-200'
+                          }`}
+                        >
+                          <input
+                            type="radio"
+                            name="wholesale_payment"
+                            checked={paymentMethod === 'cash_on_delivery'}
+                            onChange={() => setPaymentMethod('cash_on_delivery')}
+                            className="w-4 h-4 accent-[#1B4D2E]"
+                          />
+                          <div className="text-xs">
+                            <div className="font-bold text-[#1B4D2E]">
+                              Commercial Invoice / Pay on Delivery
+                            </div>
+                            <div className="text-[#1B4D2E]/70">
+                              Settle upon chilled wholesale case arrival
+                            </div>
                           </div>
-                          <div className="text-[#1B4D2E]/70">
-                            Send directly to (484) 792-8023 / Delightful Juices
-                          </div>
-                        </div>
-                      </label>
-
-                      <label
-                        className={`flex items-center space-x-3 p-3 rounded-2xl border cursor-pointer ${
-                          paymentMethod === 'cash_on_delivery'
-                            ? 'bg-[#FFF8E7] border-[#1B4D2E]'
-                            : 'bg-white border-gray-200'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="wholesale_payment"
-                          checked={paymentMethod === 'cash_on_delivery'}
-                          onChange={() => setPaymentMethod('cash_on_delivery')}
-                          className="w-4 h-4 accent-[#1B4D2E]"
-                        />
-                        <div className="text-xs">
-                          <div className="font-bold text-[#1B4D2E]">
-                            Commercial Invoice / Pay on Delivery
-                          </div>
-                          <div className="text-[#1B4D2E]/70">
-                            Settle upon chilled wholesale case arrival
-                          </div>
-                        </div>
-                      </label>
-                    </div>
+                        </label>
+                      </div>
+                    )}
                   </div>
 
                   <button
@@ -1371,6 +1630,8 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
                     <span>
                       {isSubmitting
                         ? 'Submitting Wholesale Order...'
+                        : isCheckCouponActive
+                        ? 'Submit Wholesale Order · $0.00 (Check Payment)'
                         : `Submit Wholesale Order · $${grandTotal.toFixed(2)}`}
                     </span>
                   </button>

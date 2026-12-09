@@ -11,13 +11,16 @@ import {
   ArrowDown,
   ArrowUp,
   CheckCircle2,
+  Copy,
   Eye,
   EyeOff,
+  FileText,
   Image as ImageIcon,
   Plus,
   RotateCcw,
   Save,
   ShoppingBag,
+  Tag,
   Trash2,
   Truck,
   Upload,
@@ -104,9 +107,26 @@ export const WholesaleShopManager: React.FC<WholesaleShopManagerProps> = ({
       products: DEFAULT_WHOLESALE_SHOP.products.map((p) => ({ ...p })),
       sizeTiers: DEFAULT_WHOLESALE_SHOP.sizeTiers.map((t) => ({ ...t })),
       deliveryOptions: DEFAULT_WHOLESALE_SHOP.deliveryOptions.map((d) => ({ ...d })),
+      checkCoupon: DEFAULT_WHOLESALE_SHOP.checkCoupon
+        ? { ...DEFAULT_WHOLESALE_SHOP.checkCoupon }
+        : undefined,
     };
     commitDraftSettings(freshDefaults, true);
     onToast('Loaded default Wholesale Shop pricing & 6 flavors. Click Save & Publish to apply.');
+  };
+
+  const resolvedCheckCoupon = settings.checkCoupon || DEFAULT_WHOLESALE_SHOP.checkCoupon!;
+
+  const handleUpdateCheckCoupon = (
+    patch: Partial<NonNullable<WholesaleShopSettings['checkCoupon']>>
+  ) => {
+    commitDraftSettings((prev) => ({
+      ...prev,
+      checkCoupon: {
+        ...(prev.checkCoupon || DEFAULT_WHOLESALE_SHOP.checkCoupon!),
+        ...patch,
+      },
+    }));
   };
 
   const handleUpdateTier = (
@@ -595,6 +615,101 @@ export const WholesaleShopManager: React.FC<WholesaleShopManagerProps> = ({
               </div>
             </div>
           ))}
+        </div>
+      </div>
+
+      {/* Supermarket Check Payment Coupon */}
+      <div className="bg-white rounded-3xl p-6 border border-[#1B4D2E]/15 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-100">
+          <div className="flex items-start space-x-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#FFF8E7] border border-[#1B4D2E]/15 text-[#1B4D2E] flex items-center justify-center shrink-0 mt-0.5">
+              <Tag className="w-4 h-4 text-[#E1AD01]" />
+            </div>
+            <div>
+              <h3 className="font-display font-bold text-lg text-[#1B4D2E]">
+                Supermarket Check Payment Coupon
+              </h3>
+              <p className="text-xs text-[#1B4D2E]/70">
+                Allows approved supermarket accounts to order at regular wholesale prices while setting the online total to <strong>$0.00</strong> and recording the payment method as <strong>Check Payment</strong>.
+              </p>
+            </div>
+          </div>
+
+          <label className="inline-flex items-center space-x-2.5 bg-[#FFF8E7] px-4 py-2 rounded-xl border border-[#1B4D2E]/15 cursor-pointer self-start">
+            <input
+              type="checkbox"
+              checked={resolvedCheckCoupon.enabled !== false}
+              onChange={(e) => handleUpdateCheckCoupon({ enabled: e.target.checked })}
+              className="w-4 h-4 accent-[#1B4D2E]"
+            />
+            <span className="text-xs font-bold text-[#1B4D2E]">
+              {resolvedCheckCoupon.enabled !== false ? 'Coupon Active on /wholesale' : 'Coupon Disabled'}
+            </span>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+          <div>
+            <label className="block text-[10px] font-extrabold uppercase tracking-wider text-[#1B4D2E]/70 mb-1">
+              Dedicated Coupon Code
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                maxLength={32}
+                value={resolvedCheckCoupon.code}
+                onChange={(e) =>
+                  handleUpdateCheckCoupon({
+                    code: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''),
+                  })
+                }
+                placeholder="CHECKPAY"
+                className="flex-1 bg-[#FFF8E7] border border-[#1B4D2E]/20 rounded-xl px-3 py-2.5 font-mono font-black tracking-wider text-[#1B4D2E] uppercase"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const codeToCopy = (resolvedCheckCoupon.code || 'CHECKPAY').trim();
+                  if (navigator.clipboard) {
+                    navigator.clipboard.writeText(codeToCopy).catch(() => {});
+                  }
+                  onToast(`Copied wholesale coupon code: ${codeToCopy}`);
+                }}
+                className="bg-[#FFF8E7] hover:bg-[#1B4D2E]/10 text-[#1B4D2E] border border-[#1B4D2E]/20 font-bold text-xs px-3 py-2.5 rounded-xl flex items-center space-x-1.5 cursor-pointer shrink-0"
+              >
+                <Copy className="w-3.5 h-3.5" />
+                <span>Copy</span>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-extrabold uppercase tracking-wider text-[#1B4D2E]/70 mb-1">
+              Account / Coupon Label
+            </label>
+            <input
+              type="text"
+              value={resolvedCheckCoupon.label}
+              onChange={(e) => handleUpdateCheckCoupon({ label: e.target.value })}
+              placeholder="Supermarket Check Payment"
+              className="w-full bg-[#FFF8E7] border border-[#1B4D2E]/20 rounded-xl px-3 py-2.5 font-semibold text-[#1B4D2E]"
+            />
+          </div>
+
+          <div className="md:col-span-2">
+            <label className="block text-[10px] font-extrabold uppercase tracking-wider text-[#1B4D2E]/70 mb-1">
+              Checkout Notice Shown When Coupon Is Applied
+            </label>
+            <div className="relative">
+              <FileText className="w-3.5 h-3.5 text-[#1B4D2E]/45 absolute left-3 top-3 pointer-events-none" />
+              <textarea
+                rows={2}
+                value={resolvedCheckCoupon.description}
+                onChange={(e) => handleUpdateCheckCoupon({ description: e.target.value })}
+                className="w-full bg-[#FFF8E7] border border-[#1B4D2E]/20 rounded-xl pl-8 pr-3 py-2 text-[#1B4D2E]"
+              />
+            </div>
+          </div>
         </div>
       </div>
 

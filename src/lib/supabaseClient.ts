@@ -837,7 +837,10 @@ class SupabaseService {
         subtotal: Number(row.subtotal),
         deliveryFee: Number(row.delivery_fee),
         total: Number(row.total),
-        paymentMethod: row.payment_method,
+        paymentMethod:
+          String(row.notes || '').includes('[Payment Method: Check Payment]')
+            ? 'check_payment'
+            : row.payment_method,
         paymentStatus: row.payment_status || undefined,
         stripeSessionId: row.stripe_session_id || undefined,
         stripePaymentIntentId: row.stripe_payment_intent_id || undefined,
@@ -896,13 +899,15 @@ class SupabaseService {
 
       // Compatibility fallback if legacy orders_payment_method_check constraint hasn't been dropped yet
       if (
-        order.paymentMethod === 'stripe_card' &&
+        (order.paymentMethod === 'stripe_card' || order.paymentMethod === 'check_payment') &&
         (error.code === '23514' || (error.message || '').includes('payment_method'))
       ) {
+        const isCheckPay = order.paymentMethod === 'check_payment';
+        const marker = isCheckPay ? '[Payment Method: Check Payment]' : '[Stripe Card]';
         const compatRow = {
           ...baseRow,
-          payment_method: 'card_at_pickup',
-          notes: order.notes ? `${order.notes} [Stripe Card]` : '[Stripe Card]',
+          payment_method: isCheckPay ? 'cash_on_delivery' : 'card_at_pickup',
+          notes: order.notes ? `${order.notes} ${marker}` : marker,
         };
         const { error: retryErr } = await client.from('orders').insert([compatRow]);
         return !retryErr;
@@ -1474,6 +1479,142 @@ class SupabaseService {
       return { success: true };
     } catch (err: any) {
       return { success: false, error: err?.message || 'Failed to delete review.' };
+    }
+  }
+
+  // --- ORDER EMAIL NOTIFICATIONS ---
+  public async notifyOrderPlaced(orderId: string, orderNumber: string): Promise<boolean> {
+    if (!orderId || !orderNumber) return false;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4000);
+    try {
+      const res = await fetch('/api/order-notify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'new_order',
+          orderId,
+          orderNumber,
+        }),
+        signal: controller.signal,
+      });
+      if (!res.ok) return false;
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) return false;
+      const data = await res.json();
+      return Boolean(data?.sent);
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  public async getOrderEmailStatus(): Promise<{
+    configured: boolean;
+    provider: 'resend' | 'smtp' | 'none';
+    recipient: string;
+    smtpHost?: string;
+    hasFromAddress?: boolean;
+  } | null> {
+    const token = await this.getAccessToken();
+    if (!token) return null;
+    try {
+      const res = await fetch('/api/order-notify', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return null;
+      const contentType = res.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) return null;
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }
+
+  public async sendTestOrderEmail(): Promise<{
+    sent: boolean;
+    message: string;
+    recipient?: string;
+    provider?: string;
+  }> {
+    const token = await this.getAccessToken();
+    if (!token) {
+      return { sent: false, message: 'Admin authentication required.' };
+    }
+    try {
+      const res = await fetch('/api/order-notify', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ action: 'test' }),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      const data = contentType.includes('application/json') ? await res.json() : null;
+      return {
+        sent: Boolean(res.ok && data?.sent),
+        recipient: data?.recipient,
+        provider: data?.provider,
+        message:
+          data?.message ||
+          (res.ok
+            ? 'Test order notification sent!'
+            : 'Unable to send test order email. Check server SMTP or Resend credentials.'),
+      };
+    } catch (err: any) {
+      return {
+        sent: false,
+        message: err?.message || 'Network error while sending test order email.',
+      };
+    }
+  }
+
+  public async resendOrderNotification(
+    orderId: string,
+    orderNumber: string
+  ): Promise<{
+    sent: boolean;
+    message: string;
+    recipient?: string;
+    provider?: string;
+  }> {
+    const token = await this.getAccessToken();
+    if (!token) {
+      return { sent: false, message: 'Admin authentication required.' };
+    }
+    try {
+      const res = await fetch('/api/order-notify', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          action: 'resend',
+          orderId,
+          orderNumber,
+        }),
+      });
+      const contentType = res.headers.get('content-type') || '';
+      const data = contentType.includes('application/json') ? await res.json() : null;
+      return {
+        sent: Boolean(res.ok && data?.sent),
+        recipient: data?.recipient,
+        provider: data?.provider,
+        message:
+          data?.message ||
+          (res.ok
+            ? 'Order email notification sent!'
+            : 'Unable to send order email copy. Check server email credentials.'),
+      };
+    } catch (err: any) {
+      return {
+        sent: false,
+        message: err?.message || 'Network error while sending order email.',
+      };
     }
   }
 }
