@@ -664,7 +664,7 @@ export const DEFAULT_WHOLESALE_SHOP: WholesaleShopSettings = {
   ],
   checkCoupon: {
     enabled: true,
-    code: 'CHECKPAY',
+    code: 'DECHECK01',
     label: 'Supermarket Check Payment',
     description:
       'For approved supermarket & wholesale cheque accounts: places the order at regular case pricing, sets the online checkout total to $0.00, and records payment method as Check Payment for separate cheque collection.',
@@ -1778,19 +1778,24 @@ function normalizeSiteContent(raw: SiteContent): SiteContent {
         : DEFAULT_WHOLESALE_SHOP.sizeTiers,
     deliveryOptions: finalDeliveryOptions,
     checkCoupon: rawWholesaleShopSource.checkCoupon
-      ? {
-          enabled: rawWholesaleShopSource.checkCoupon.enabled !== false,
-          code:
-            (rawWholesaleShopSource.checkCoupon.code || DEFAULT_WHOLESALE_SHOP.checkCoupon!.code)
-              .trim()
-              .toUpperCase() || DEFAULT_WHOLESALE_SHOP.checkCoupon!.code,
-          label:
-            (rawWholesaleShopSource.checkCoupon.label || '').trim() ||
-            DEFAULT_WHOLESALE_SHOP.checkCoupon!.label,
-          description:
-            (rawWholesaleShopSource.checkCoupon.description || '').trim() ||
-            DEFAULT_WHOLESALE_SHOP.checkCoupon!.description,
-        }
+      ? (() => {
+          const shouldMigrateCoupon = !raw.branding?.wholesaleCouponDecheck01Migrated;
+          const storedCode = (rawWholesaleShopSource.checkCoupon.code || '').trim().toUpperCase();
+          const migratedCode =
+            shouldMigrateCoupon && (!storedCode || storedCode === 'CHECKPAY')
+              ? DEFAULT_WHOLESALE_SHOP.checkCoupon!.code
+              : storedCode || DEFAULT_WHOLESALE_SHOP.checkCoupon!.code;
+          return {
+            enabled: rawWholesaleShopSource.checkCoupon.enabled !== false,
+            code: migratedCode,
+            label:
+              (rawWholesaleShopSource.checkCoupon.label || '').trim() ||
+              DEFAULT_WHOLESALE_SHOP.checkCoupon!.label,
+            description:
+              (rawWholesaleShopSource.checkCoupon.description || '').trim() ||
+              DEFAULT_WHOLESALE_SHOP.checkCoupon!.description,
+          };
+        })()
       : { ...DEFAULT_WHOLESALE_SHOP.checkCoupon! },
   };
 
@@ -1864,6 +1869,7 @@ function normalizeSiteContent(raw: SiteContent): SiteContent {
       wholesaleRadius1hrFreeMigrated: true,
       wholesaleRadius1hr50TierMigrated: true,
       wholesaleGingerMangoMigrated: true,
+      wholesaleCouponDecheck01Migrated: true,
       aboutShowcase: {
         ...mergedShowcase,
         showCeoCard: false,

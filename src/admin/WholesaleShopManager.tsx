@@ -663,13 +663,13 @@ export const WholesaleShopManager: React.FC<WholesaleShopManagerProps> = ({
                     code: e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''),
                   })
                 }
-                placeholder="CHECKPAY"
+                placeholder="DECHECK01"
                 className="flex-1 bg-[#FFF8E7] border border-[#1B4D2E]/20 rounded-xl px-3 py-2.5 font-mono font-black tracking-wider text-[#1B4D2E] uppercase"
               />
               <button
                 type="button"
                 onClick={() => {
-                  const codeToCopy = (resolvedCheckCoupon.code || 'CHECKPAY').trim();
+                  const codeToCopy = (resolvedCheckCoupon.code || 'DECHECK01').trim();
                   if (navigator.clipboard) {
                     navigator.clipboard.writeText(codeToCopy).catch(() => {});
                   }

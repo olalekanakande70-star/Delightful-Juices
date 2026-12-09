@@ -314,11 +314,32 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
     setWholesaleCart((prev) => prev.filter((l) => l.id !== lineId));
   };
 
+  const handleCouponInputChange = (rawVal: string) => {
+    const nextVal = rawVal.toUpperCase();
+    setCouponInput(nextVal);
+    if (couponError) setCouponError(null);
+
+    const normalized = nextVal.trim();
+    if (isCheckCouponEnabled && checkCouponConfig && normalized === configuredCouponCode) {
+      setAppliedCheckCoupon({
+        code: configuredCouponCode,
+        label: checkCouponConfig.label || 'Supermarket Check Payment',
+        description:
+          checkCouponConfig.description ||
+          'Regular wholesale prices recorded; online checkout total set to $0.00 for Check Payment.',
+      });
+      setPaymentMethod('check_payment');
+    } else if (appliedCheckCoupon) {
+      setAppliedCheckCoupon(null);
+      setPaymentMethod(content.stripe?.enabled !== false ? 'stripe_card' : 'zelle');
+    }
+  };
+
   const handleApplyCoupon = () => {
     setCouponError(null);
     const entered = couponInput.trim().toUpperCase();
     if (!entered) {
-      setCouponError('Please enter your supermarket wholesale coupon code.');
+      setCouponError('Please enter your wholesale coupon code.');
       return;
     }
     if (!isCheckCouponEnabled || !checkCouponConfig) {
@@ -1031,67 +1052,6 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
               </div>
             </div>
 
-            {/* Supermarket Check Payment Coupon */}
-            {isCheckCouponEnabled && (
-              <div className="space-y-2 pt-2 border-t border-[#1B4D2E]/15">
-                <label className="block text-xs font-extrabold uppercase tracking-wider text-[#1B4D2E]/75">
-                  Wholesale Coupon Code
-                </label>
-
-                {isCheckCouponActive && effectiveAppliedCheckCoupon ? (
-                  <div className="bg-emerald-50 border border-emerald-300 rounded-2xl p-3 space-y-1.5 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center space-x-1.5 font-extrabold text-emerald-900">
-                        <Tag className="w-3.5 h-3.5 text-emerald-700" />
-                        <span>{effectiveAppliedCheckCoupon.code} Applied</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={handleRemoveCoupon}
-                        className="text-[11px] font-bold text-red-700 hover:underline cursor-pointer"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                    <div className="text-[11px] font-semibold text-emerald-800">
-                      Payment Method: <strong>Check Payment</strong> · Total Due Online: <strong>$0.00</strong>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={couponInput}
-                        onChange={(e) => {
-                          setCouponInput(e.target.value.toUpperCase());
-                          if (couponError) setCouponError(null);
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            handleApplyCoupon();
-                          }
-                        }}
-                        placeholder="Enter supermarket coupon"
-                        className="flex-1 bg-white border border-[#1B4D2E]/20 rounded-xl px-3 py-2 text-xs font-mono uppercase text-[#1B4D2E]"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleApplyCoupon}
-                        className="bg-[#1B4D2E] hover:bg-[#143822] text-[#FFF8E7] font-bold text-xs px-3.5 py-2 rounded-xl cursor-pointer shrink-0"
-                      >
-                        Apply
-                      </button>
-                    </div>
-                    {couponError && (
-                      <p className="text-[11px] font-semibold text-red-700">{couponError}</p>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-
             {/* Totals Breakdown */}
             <div className="space-y-1.5 pt-2 border-t border-[#1B4D2E]/15 text-xs tabular-nums">
               <div className="flex justify-between text-[#1B4D2E]/80">
@@ -1327,60 +1287,72 @@ export const WholesaleShopSection: React.FC<WholesaleShopSectionProps> = ({
                     </div>
                   </div>
 
-                  {/* Coupon Input Inside Checkout Modal */}
+                  {/* Coupon Code Box Inside Complete Wholesale Order */}
                   {isCheckCouponEnabled && (
-                    <div className="bg-[#FFF8E7]/70 p-3.5 rounded-2xl border border-[#1B4D2E]/15 space-y-2">
-                      <label className="block text-[11px] font-bold uppercase tracking-wider text-[#1B4D2E]/75">
-                        Wholesale Supermarket Coupon (Optional)
-                      </label>
-                      {isCheckCouponActive && effectiveAppliedCheckCoupon ? (
-                        <div className="flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-300 rounded-xl px-3 py-2 text-xs">
-                          <div className="flex items-center space-x-2 text-emerald-900 font-bold">
-                            <Tag className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                            <span>
-                              {effectiveAppliedCheckCoupon.code} applied — Payment Method:{' '}
-                              <strong>Check Payment</strong> ($0.00)
-                            </span>
-                          </div>
+                    <div className="bg-[#FFF8E7] p-4 rounded-2xl border border-[#1B4D2E]/20 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor="wholesale-modal-coupon-input"
+                          className="flex items-center space-x-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#1B4D2E]"
+                        >
+                          <Tag className="w-3.5 h-3.5 text-[#E1AD01]" />
+                          <span>Coupon Code</span>
+                        </label>
+                        {isCheckCouponActive && effectiveAppliedCheckCoupon && (
+                          <span className="text-[11px] font-extrabold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                            Applied · $0.00 Total
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <input
+                          id="wholesale-modal-coupon-input"
+                          type="text"
+                          value={couponInput}
+                          onChange={(e) => handleCouponInputChange(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleApplyCoupon();
+                            }
+                          }}
+                          placeholder="Enter coupon code"
+                          autoComplete="off"
+                          className={`flex-1 bg-white rounded-xl px-3 py-2.5 text-xs font-mono uppercase text-[#1B4D2E] border ${
+                            isCheckCouponActive
+                              ? 'border-emerald-500 ring-1 ring-emerald-500/30 font-bold'
+                              : 'border-[#1B4D2E]/25'
+                          }`}
+                        />
+                        {isCheckCouponActive ? (
                           <button
                             type="button"
                             onClick={handleRemoveCoupon}
-                            className="text-[11px] font-bold text-red-700 hover:underline cursor-pointer shrink-0"
+                            className="bg-white hover:bg-red-50 text-red-700 border border-red-200 font-bold text-xs px-3.5 py-2.5 rounded-xl cursor-pointer shrink-0"
                           >
                             Remove
                           </button>
-                        </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleApplyCoupon}
+                            className="bg-[#1B4D2E] hover:bg-[#143822] text-[#FFF8E7] font-bold text-xs px-4 py-2.5 rounded-xl cursor-pointer shrink-0"
+                          >
+                            Apply
+                          </button>
+                        )}
+                      </div>
+
+                      {isCheckCouponActive && effectiveAppliedCheckCoupon ? (
+                        <p className="text-[11px] font-semibold text-emerald-800">
+                          Coupon <strong>{effectiveAppliedCheckCoupon.code}</strong> applied: Order total is{' '}
+                          <strong>$0.00</strong> and payment method is set to <strong>Check Payment</strong>.
+                        </p>
                       ) : (
-                        <div className="space-y-1.5">
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="text"
-                              value={couponInput}
-                              onChange={(e) => {
-                                setCouponInput(e.target.value.toUpperCase());
-                                if (couponError) setCouponError(null);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
-                                  e.preventDefault();
-                                  handleApplyCoupon();
-                                }
-                              }}
-                              placeholder="Enter wholesale coupon code"
-                              className="flex-1 bg-white border border-[#1B4D2E]/20 rounded-xl px-3 py-2 text-xs font-mono uppercase text-[#1B4D2E]"
-                            />
-                            <button
-                              type="button"
-                              onClick={handleApplyCoupon}
-                              className="bg-[#1B4D2E] hover:bg-[#143822] text-[#FFF8E7] font-bold text-xs px-4 py-2 rounded-xl cursor-pointer shrink-0"
-                            >
-                              Apply Coupon
-                            </button>
-                          </div>
-                          {couponError && (
-                            <p className="text-[11px] font-semibold text-red-700">{couponError}</p>
-                          )}
-                        </div>
+                        couponError && (
+                          <p className="text-[11px] font-semibold text-red-700">{couponError}</p>
+                        )
                       )}
                     </div>
                   )}

@@ -338,6 +338,7 @@ export interface BrandSettings {
   wholesaleRadius1hrFreeMigrated?: boolean;
   wholesaleRadius1hr50TierMigrated?: boolean;
   wholesaleGingerMangoMigrated?: boolean;
+  wholesaleCouponDecheck01Migrated?: boolean;
   packPricing?: PackPricingSettings;
   shopHeading?: string;
   productSlider?: ProductSliderSettings;
