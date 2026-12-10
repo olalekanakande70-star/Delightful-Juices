@@ -74,8 +74,12 @@ export function getOrderNotificationRecipient(): string {
 
 function getSmtpConfig() {
   const user = (process.env.SMTP_USER || '').trim();
-  const pass = (process.env.SMTP_PASS || '').trim();
+  const rawPass = (process.env.SMTP_PASS || '').trim();
   const host = (process.env.SMTP_HOST || (user ? 'smtp.gmail.com' : '')).trim();
+  const pass =
+    host.toLowerCase().includes('gmail') && /^[a-zA-Z]{4}(?:\s+[a-zA-Z]{4}){3}$/.test(rawPass)
+      ? rawPass.replace(/\s+/g, '')
+      : rawPass;
   const port = Number(process.env.SMTP_PORT || '465') || 465;
   const secure = process.env.SMTP_SECURE
     ? process.env.SMTP_SECURE === 'true'
